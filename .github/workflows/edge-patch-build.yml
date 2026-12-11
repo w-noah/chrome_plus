@@ -1,0 +1,120 @@
+name: Edge 补丁包
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '上游 tag（留空 = 自动取最新）'
+        required: false
+        default: ''
+      force:
+        description: '已存在同名 release 时仍然重建'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build edge patched x64
+    runs-on: windows-2025
+    steps:
+      - name: 取本仓库（补丁文件）
+        uses: actions/checkout@v7
+        with:
+          path: repo
+
+      - name: 解析上游版本
+        id: ver
+        shell: pwsh
+        run: |
+          $t = "${{ inputs.tag }}"
+          if (-not $t) {
+            $r = Invoke-RestMethod 'https://api.github.com/repos/Bush2021/chrome_plus/releases/latest' `
+                 -Headers @{ 'User-Agent' = 'edge-patch-build' }
+            $t = $r.tag_name
+          }
+          if ($t -notmatch '^\d+\.\d+\.\d+') { throw "版本号不合格：$t" }
+          Write-Host "上游版本：$t"
+          "tag=$t" >> $env:GITHUB_OUTPUT
+
+      - name: 是否已经有这个版本的补丁包
+        id: chk
+        shell: pwsh
+        run: |
+          $t = "${{ steps.ver.outputs.tag }}"
+          $exists = $false
+          try {
+            $r = Invoke-WebRequest -SkipHttpErrorCheck -Headers @{ 'User-Agent' = 'edge-patch-build'; 'Accept' = 'application/vnd.github+json' } `
+                 -Uri "https://api.github.com/repos/${{ github.repository }}/releases/tags/edge-$t"
+            if ($r.StatusCode -eq 200) { $exists = $true }
+          } catch { $exists = $false }
+          if ("${{ inputs.force }}" -eq 'true') { $exists = $false }
+          Write-Host "release edge-$t 已存在：$exists"
+          "exists=$exists" >> $env:GITHUB_OUTPUT
+
+      - name: 取上游源码
+        if: steps.chk.outputs.exists == 'false'
+        uses: actions/checkout@v7
+        with:
+          repository: Bush2021/chrome_plus
+          ref: ${{ steps.ver.outputs.tag }}
+          submodules: recursive
+          path: build
+
+      - name: 打 Edge 补丁
+        if: steps.chk.outputs.exists == 'false'
+        working-directory: build
+        shell: pwsh
+        run: |
+          git apply -v ..\repo\.github\edge-uia.patch
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host '直接 apply 失败，尝试三方合并 ...'
+            git apply -3 -v ..\repo\.github\edge-uia.patch
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw '补丁打不上：上游 src/uia.cc 变了，需要基于新版本刷新 .github/edge-uia.patch'
+          }
+          Select-String -Path src\uia.cc -Pattern 'EdgeTabStrip' -SimpleMatch | Select-Object -First 3
+
+      - name: 编译
+        if: steps.chk.outputs.exists == 'false'
+        working-directory: build
+        shell: pwsh
+        run: |
+          .\build.cmd x64 release "version=${{ steps.ver.outputs.tag }}"
+          if ($LASTEXITCODE -ne 0) { throw 'build.cmd 失败' }
+
+      - name: 打包
+        if: steps.chk.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $t = "${{ steps.ver.outputs.tag }}"
+          $dll = "build\out\x64\release\version.dll"
+          if (-not (Test-Path $dll)) { throw "没找到产物 $dll" }
+          New-Item -ItemType Directory -Force -Path "pkg\x64\App" | Out-Null
+          Copy-Item $dll "pkg\x64\App\version.dll"
+          Set-Content -Path "pkg\x64\README.txt" -Encoding UTF8 -Value @"
+          Chrome++ $t + Edge 标签栏 UIA 补丁
+          来源：https://github.com/Bush2021/chrome_plus 的 $t，打完 .github/edge-uia.patch 后编译
+          用途：套壳 Edge 时让标签栏相关功能（new_tab_disable / keep_last_tab / 滚轮切标签等）在 Edge 上生效
+          安装：改名 version-x64.dll 后 setdll /d:version-x64.dll msedge.exe
+          "@
+          & 'C:\Program Files\7-Zip\7z.exe' a -t7z -mx=9 "ChromePlus_edge_${t}_x64.7z" ".\pkg\*"
+          if ($LASTEXITCODE -ne 0) { throw '7z 打包失败' }
+          Get-Item "ChromePlus_edge_${t}_x64.7z" | Select-Object Name, Length
+
+      - name: 发布
+        if: steps.chk.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2.5.0
+        with:
+          tag_name: edge-${{ steps.ver.outputs.tag }}
+          name: Edge 补丁版 ${{ steps.ver.outputs.tag }}
+          body: |
+            上游 Chrome++ ${{ steps.ver.outputs.tag }}，叠加 `.github/edge-uia.patch`（`src/uia.cc`，让标签栏识别 Edge 的 `EdgeTabStrip` / `EdgeTab` 等类名）后编译。
+            安装：`version.dll` 改名 `version-x64.dll`，`setdll /d:version-x64.dll msedge.exe`。
+          files: ChromePlus_edge_${{ steps.ver.outputs.tag }}_x64.7z
+          fail_on_unmatched_files: true
