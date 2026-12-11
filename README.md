@@ -66,3 +66,26 @@ Chrome++ Next is a `version.dll` injection project for Google Chrome. It is load
 - Revision code [provider](https://forum.ru-board.com/topic.cgi?forum=5&topic=51073&start=620&limit=1&m=1#1) for version 1.5.5
 - [面向大海](https://github.com/mxdh/)
 - [Ho Cheung](https://github.com/gz83/)
+
+---
+
+## Fork additions (w-noah/chrome_plus)
+
+This fork only adds Edge support on top of upstream. Original author of Chrome++ is
+[shuax](https://github.com/shuax); upstream maintenance is by [Bush2021](https://github.com/Bush2021).
+Everything else here is upstream code and stays under **GPL-3.0**.
+
+Added by this fork:
+
+- `.github/edge-uia.patch` — adds Edge's `EdgeTabStripRegionView`, `EdgeTabContainerImpl` and `EdgeTab`
+  to the UI Automation class-name matching set in `src/uia.cc`, so tab-strip features
+  (`open_url_new_tab`, `open_bookmark_new_tab`, `new_tab_disable`, `new_tab_disable_name`, …)
+  work on `msedge.exe` instead of only on `chrome.exe`.
+- `.github/workflows/edge-patch-build.yml` — daily check for a new upstream tag; if there is no
+  `edge-<version>` release yet, builds the patched DLL (MSVC preset) and publishes
+  `ChromePlus_edge_<version>_x64.7z`.
+
+Because these artefacts are builds of GPL-3.0 source, the resulting `version.dll` is GPL-3.0 as well:
+if you redistribute it, ship the corresponding source (this repository plus the patch) with it.
+These builds are consumed by [w-noah/portable-edge-tool](https://github.com/w-noah/portable-edge-tool),
+which is an independent MIT-licensed wrapper; it downloads the DLL at runtime and does not bundle it.
