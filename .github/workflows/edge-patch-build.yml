@@ -85,7 +85,9 @@ jobs:
         working-directory: build
         shell: pwsh
         run: |
-          .\build.cmd x64 release "version=${{ steps.ver.outputs.tag }}"
+          # 默认 preset 用 clang-cl，runner 上的 MSVC STL 会要求 Clang 22+，版本对不上会直接编译失败；
+          # 改用 vs preset（纯 MSVC），工具链单一，产物一致
+          .\build.cmd vs x64 release "version=${{ steps.ver.outputs.tag }}"
           if ($LASTEXITCODE -ne 0) { throw 'build.cmd 失败' }
 
       - name: 打包
