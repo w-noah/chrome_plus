@@ -95,15 +95,37 @@ jobs:
         shell: pwsh
         run: |
           $t = "${{ steps.ver.outputs.tag }}"
+          $v = [version]$t
           $dll = "build\out\x64\release\version.dll"
           if (-not (Test-Path $dll)) { throw "没找到产物 $dll" }
-          New-Item -ItemType Directory -Force -Path "pkg\x64\App" | Out-Null
-          Copy-Item $dll "pkg\x64\App\version.dll"
-          Set-Content -Path "pkg\x64\README.txt" -Encoding UTF8 -Value @"
-          Chrome++ $t + Edge 标签栏 UIA 补丁
+          if (Test-Path pkg) { Remove-Item pkg -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path "pkg\x64" | Out-Null
+
+          # 上游 1.21.0 起把注入名从 version-<arch>.dll 改成 lz32.dll：
+          # 子进程按 System32 同名 DLL 顶替，DLL 不再进子进程。包内布局照上游 setdll.7z：
+          # <arch>/lz32.dll + chrome++.ini + 许可证，而不是 x64/App/version.dll
+          if ($v -ge [version]'1.21.0') {
+            Copy-Item $dll "pkg\x64\lz32.dll"
+            $dllPath = 'x64\lz32.dll'
+            $dllName = 'lz32.dll'
+          } else {
+            New-Item -ItemType Directory -Force -Path "pkg\x64\App" | Out-Null
+            Copy-Item $dll "pkg\x64\App\version.dll"
+            $dllPath = 'x64\App\version.dll'
+            $dllName = 'version-x64.dll'
+          }
+          Copy-Item "build\src\chrome++.ini" "pkg\chrome++.ini" -Force
+          Copy-Item "build\LICENSE" "pkg\LICENSE" -Force
+          if (Test-Path "build\detours\LICENSE") {
+            "{0}`r`n{1}`r`n{2}" -f 'Detours (https://github.com/microsoft/Detours)', '本 DLL 含 Detours 代码，以下是其许可证：', (Get-Content "build\detours\LICENSE" -Raw) |
+              Set-Content -Path "pkg\THIRD_PARTY_LICENSES.txt" -Encoding UTF8
+          }
+          Set-Content -Path "pkg\README.txt" -Encoding UTF8 -Value @"
+          Chrome++ $t + Edge 标签栏 UIA 补丁（x64）
           来源：https://github.com/Bush2021/chrome_plus 的 $t，打完 .github/edge-uia.patch 后编译
           用途：套壳 Edge 时让标签栏相关功能（new_tab_disable / keep_last_tab / 滚轮切标签等）在 Edge 上生效
-          安装：改名 version-x64.dll 后 setdll /d:version-x64.dll msedge.exe
+          安装（按上游 1.21.0 规则）：把 $dllPath 放到 msedge.exe 同目录，setdll /d:$dllName msedge.exe
+          从旧版升级：先 setdll /r msedge.exe 卸掉 version-<arch>.dll 的旧导入，再按上面注入 $dllName
           "@
           & 'C:\Program Files\7-Zip\7z.exe' a -t7z -mx=9 "ChromePlus_edge_${t}_x64.7z" ".\pkg\*"
           if ($LASTEXITCODE -ne 0) { throw '7z 打包失败' }
@@ -117,6 +139,9 @@ jobs:
           name: Edge 补丁版 ${{ steps.ver.outputs.tag }}
           body: |
             上游 Chrome++ ${{ steps.ver.outputs.tag }}，叠加 `.github/edge-uia.patch`（`src/uia.cc`，让标签栏识别 Edge 的 `EdgeTabStrip` / `EdgeTab` 等类名）后编译。
-            安装：`version.dll` 改名 `version-x64.dll`，`setdll /d:version-x64.dll msedge.exe`。
+
+            包内布局按上游 `setdll.7z` 规则：`x64/lz32.dll` + `chrome++.ini` + 许可证。
+            安装：把 `x64/lz32.dll` 放到 `msedge.exe` 同目录，`setdll /d:lz32.dll msedge.exe`。
+            从旧版升级：先 `setdll /r msedge.exe` 卸掉 `version-<arch>.dll` 旧导入，再注入 `lz32.dll`——1.21.0 起只换 DLL 名不改注入项会让子进程加载不到，页面打不开。
           files: ChromePlus_edge_${{ steps.ver.outputs.tag }}_x64.7z
           fail_on_unmatched_files: true
