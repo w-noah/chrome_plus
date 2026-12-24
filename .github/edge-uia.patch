@@ -1,13 +1,13 @@
 diff --git a/src/uia.cc b/src/uia.cc
-index a8a71f8..94e7e5e 100644
+index 6d03b07..e7dcefa 100644
 --- a/src/uia.cc
 +++ b/src/uia.cc
-@@ -124,6 +124,40 @@ bool CreateClassCondition(const ComPtr<IUIAutomation>& automation,
+@@ -126,6 +126,40 @@ bool CreateClassCondition(const ComPtr<IUIAutomation>& automation,
                                            condition->ReleaseAndGetAddressOf()));
  }
  
-+// Builds one condition matching any of `class_names`. Edge ships its own
-+// views classes for the tab UI (`EdgeTab`, `EdgeTabContainerImpl`,
++// Builds one condition matching any of `class_names`. Edge ships its own views
++// classes for the tab UI (`EdgeTab`, `EdgeTabContainerImpl`,
 +// `EdgeTabStripRegionView`, ...), so aliasing keeps a single search covering
 +// both Chromium browsers instead of losing every tab-strip feature on Edge.
 +bool CreateAnyClassCondition(
@@ -43,7 +43,7 @@ index a8a71f8..94e7e5e 100644
  bool InitializeClassConditions(UiaSession* session) {
    if (!session || !session->automation) {
      return false;
-@@ -132,34 +166,37 @@ bool InitializeClassConditions(UiaSession* session) {
+@@ -134,34 +168,36 @@ bool InitializeClassConditions(UiaSession* session) {
    auto& conditions = session->class_conditions;
    // Chrome 158 merged TabContainerImpl into TabContainer. Both names are
    // needed while stable Chrome still uses the subclass: crrev.com/c/8625829.
@@ -67,8 +67,13 @@ index a8a71f8..94e7e5e 100644
 -  return CreateClassCondition(session->automation,
 -                              L"TabStrip::TabDragContextImpl",
 -                              &conditions.tab_strip_drag_context) &&
--         CreateClassCondition(session->automation, L"UnpinnedTabContainerView",
--                              &conditions.unpinned_tab_container_view) &&
++  return CreateAnyClassCondition(
++             session->automation,
++             {L"TabStrip::TabDragContextImpl",
++              L"TabStrip::EdgeTabDragContextImpl"},
++             &conditions.tab_strip_drag_context) &&
+          CreateClassCondition(session->automation, L"TabStripView",
+                               &conditions.tab_strip_view) &&
 -         CreateClassCondition(session->automation, L"Tab", &conditions.tab) &&
 -         CreateClassCondition(session->automation, L"TabView",
 -                              &conditions.tab_view) &&
@@ -80,14 +85,6 @@ index a8a71f8..94e7e5e 100644
 -                              &conditions.menu_item_view) &&
 -         CreateClassCondition(session->automation, L"TabStripControlButton",
 -                              &conditions.tab_strip_control_button);
-+  return CreateAnyClassCondition(
-+             session->automation,
-+             {L"TabStrip::TabDragContextImpl",
-+              L"TabStrip::EdgeTabDragContextImpl"},
-+             &conditions.tab_strip_drag_context) &&
-+         CreateAnyClassCondition(session->automation,
-+                                 {L"UnpinnedTabContainerView"},
-+                                 &conditions.unpinned_tab_container_view) &&
 +         CreateAnyClassCondition(session->automation, {L"Tab", L"EdgeTab"},
 +                                 &conditions.tab) &&
 +         CreateAnyClassCondition(session->automation, {L"TabView"},
@@ -106,34 +103,17 @@ index a8a71f8..94e7e5e 100644
  }
  
  UiaSession* GetUiaSession() {
-@@ -417,14 +454,14 @@ ComPtr<IUIAutomationElement> FindFirstDescendantByClass(
- std::optional<int> CountDescendantsByClassRaw(
-     const UiaSession& session,
-     const ComPtr<IUIAutomationElement>& root,
--    std::wstring_view class_name) {
-+    std::initializer_list<std::wstring_view> class_names) {
-   if (!root || !session.raw_view_walker) {
-     return std::nullopt;
-   }
- 
-   int count = 0;
-   TraverseDescendantsRaw(session, root, [&](const auto& node) {
--    if (HasClassName(node, {class_name})) {
-+    if (HasClassName(node, class_names)) {
-       ++count;
-     }
-     return false;
-@@ -655,7 +692,8 @@ std::optional<TabContainer> FindTabContainerInRegion(
+@@ -656,7 +692,8 @@ std::optional<TabContainer> FindTabContainerInRegion(
    if (const auto tab_strip = FindFirstDescendantByClass(
            region, session.class_conditions.tab_strip_drag_context)) {
      if (const auto container = FindSiblingByClasses(
 -            session, tab_strip, {L"TabContainer", L"TabContainerImpl"})) {
 +            session, tab_strip,
 +            {L"TabContainer", L"TabContainerImpl", L"EdgeTabContainerImpl"})) {
-       DebugLog(L"UIA: resolved horizontal tab container via sibling");
        return TabContainer{container, TabContainerKind::kHorizontal};
      }
-@@ -682,7 +720,8 @@ ComPtr<IUIAutomationElement> FindTabStripRegion(
+   }
+@@ -680,7 +717,8 @@ ComPtr<IUIAutomationElement> FindTabStripRegion(
      const ComPtr<IUIAutomationElement>& anchor) {
    return FindShallowDescendantByClasses(
        session.control_view_walker.Get(), anchor,
@@ -143,20 +123,17 @@ index a8a71f8..94e7e5e 100644
        /*max_visited=*/256);
  }
  
-@@ -912,9 +951,9 @@ std::optional<TabHitResult> BuildTabHitResult(const UiaSession& session,
- 
-   int tab_count = 0;
-   if (need_count) {
--    const auto raw_count =
--        CountDescendantsByClassRaw(session, tab_container.element,
--                                   GetTabElementClassName(tab_container.kind));
-+    const auto raw_count = CountDescendantsByClassRaw(
-+        session, tab_container.element,
-+        {GetTabElementClassName(tab_container.kind), L"EdgeTab"});
-     if (!raw_count) {
-       return std::nullopt;
-     }
-@@ -941,7 +980,8 @@ ComPtr<IUIAutomationElement> FindRawTabStripRegionAncestor(
+@@ -826,7 +864,8 @@ TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
+     // browser windows.
+     if (const auto container = FindShallowDescendantByClasses(
+             session->raw_view_walker.Get(), window_element,
+-            {L"TabContainer", L"TabContainerImpl", L"TabStripView"},
++            {L"TabContainer", L"TabContainerImpl", L"TabStripView",
++             L"EdgeTabContainerImpl"},
+             /*max_visited=*/512)) {
+       const TabContainerKind kind = HasClassName(container, {L"TabStripView"})
+                                         ? TabContainerKind::kUnified
+@@ -1036,7 +1075,8 @@ ComPtr<IUIAutomationElement> FindRawTabStripRegionAncestor(
        return nullptr;
      }
      if (HasClassName(parent, {L"HorizontalTabStripRegionViewOld",
@@ -166,15 +143,3 @@ index a8a71f8..94e7e5e 100644
        return parent;
      }
      element = std::move(parent);
-@@ -1192,8 +1232,9 @@ std::optional<int> FindTabCount(HWND hwnd) {
-   // control view but still present in the raw tree, and they must be counted so
-   // `keep_tab` does not mistake the last visible tab for the last tab overall.
-   // Scoping the raw traversal to a credible tab container keeps it cheap.
--  return CountDescendantsByClassRaw(*session, ui->container.element,
--                                    GetTabElementClassName(ui->container.kind));
-+  return CountDescendantsByClassRaw(
-+      *session, ui->container.element,
-+      {GetTabElementClassName(ui->container.kind), L"EdgeTab"});
- }
- 
- // The wheel path used `IUIAutomation::ElementFromPoint`, whose HWND routing
