@@ -81,6 +81,10 @@ Added by this fork:
   to the UI Automation class-name matching set in `src/uia.cc`, so tab-strip features
   (`open_url_new_tab`, `open_bookmark_new_tab`, `new_tab_disable`, `new_tab_disable_name`, …)
   work on `msedge.exe` instead of only on `chrome.exe`.
+- `.github/edge-ctrl-enter.patch` — puts Ctrl+Enter back to opening the address-bar text the way
+  `open_url_new_tab` does (new tab at `1`, new window at `2`). Upstream 1.21.0 hands Ctrl+Enter to
+  Chrome's own `.com` completion; this fork defaults to the pre-1.21.0 behaviour and adds
+  `open_url_new_tab_ctrl=0` in `chrome++.ini` to opt back in to the upstream `.com` completion.
 - `.github/workflows/edge-patch-build.yml` — daily check for a new upstream tag; if there is no
   `edge-<version>` release yet, builds the patched DLL (MSVC preset) and publishes
   `ChromePlus_edge_<version>_x64.7z`.

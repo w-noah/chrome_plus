@@ -1,0 +1,46 @@
+diff --git a/src/chrome++.ini b/src/chrome++.ini
+index 9a307b4996656f7520fe941096515477d35910f0..dcda01e213f85503af219e64441c05d9f29d54e2 100644
+GIT binary patch
+delta 596
+zcmZuvJx{_=6ulS~F%Vq{ZdRj$kyLO33=@%sfDws=iLVw*6lzKVi4hhCjFahN9E<}$
+zfW*mv;O44}|G>??p7;2Wfi!)&_uTW&J@>Z1PnPc&%RrC14@sajDI}B5PYrnlu|}7)
+zM@LjeER$yZ1YO2vaLvWCYhc2NFHn>6)G}@Z+Z~BiRBNbt$WOcEB?m1N>!3nUfT9d;
+zW5k)!g{!JKBk-c(Rs~!y@+R^!6>$nsknpfBITC>}R*vBc%t{Dqum($<QU>;KmEi^C
+z9`eDSII)-F@=UVCtzICK(7FVE9kz9@rK2Wbu+YPa(_P?YHkZsnkq%H2A<U+|0$Rl@
+z86P2MXl!7}Wiski^VxgYFYTmkMWY?q>U0}#@=A6-v#2kbehSk-wkqwL`lHRXo2;GE
+z3$^-*ul8}}{Z2WPd%|Qb7GI|BNuOrp$>EJT-}r-g&!=boeD2?~$?Rq!=g6>VYMfPy
+fCF03$BUV_?a{;3h*l=XA`Qcv@CjYA%U9kQE2Ag}d
+
+delta 13
+Ucmcb&fbq*L#tkKIi{m`m0WSRo$^ZZW
+
+diff --git a/src/config.h b/src/config.h
+index 5486365..f9bb1ef 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -34,6 +34,8 @@ struct Config {
+   bool hover_tab = GetIniBool(L"tabs", L"hover_tab", false);
+   int hover_tab_delay = ReadHoverTabDelay();
+   int open_url_new_tab = GetIniInt(L"tabs", L"open_url_new_tab", 0);
++  bool open_url_new_tab_ctrl =
++      GetIniBool(L"tabs", L"open_url_new_tab_ctrl", true);
+   int open_bookmark_new_tab = GetIniInt(L"tabs", L"open_bookmark_new_tab", 0);
+   bool new_tab_disable = GetIniBool(L"tabs", L"new_tab_disable", true);
+   std::vector<std::wstring> new_tab_disable_name = ReadNewTabNames();
+diff --git a/src/tabbookmark.cc b/src/tabbookmark.cc
+index c4aab1c..e76d770 100644
+--- a/src/tabbookmark.cc
++++ b/src/tabbookmark.cc
+@@ -510,8 +510,11 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
+ bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
+   const int mode = config.open_url_new_tab;
+   // With one of these keys, Enter opens a new window or tab, or adds `.com`.
++  // Ctrl+Enter adds `.com` in Chrome, but with `open_url_new_tab_ctrl` it opens
++  // the address bar text in a new tab instead, as Chrome++ did before 1.21.0.
++  const bool ctrl = IsKeyPressed(VK_CONTROL);
+   if (mode == 0 || wParam != VK_RETURN || IsKeyPressed(VK_MENU) ||
+-      IsKeyPressed(VK_CONTROL) || IsKeyPressed(VK_SHIFT)) {
++      IsKeyPressed(VK_SHIFT) || (ctrl && !config.open_url_new_tab_ctrl)) {
+     return false;
+   }
+ 

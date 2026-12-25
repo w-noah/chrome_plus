@@ -80,6 +80,19 @@ jobs:
           }
           Select-String -Path src\uia.cc -Pattern 'EdgeTabStrip' -SimpleMatch | Select-Object -First 3
 
+      - name: 打 Ctrl+Enter 补丁
+        if: steps.chk.outputs.exists == 'false'
+        working-directory: build
+        shell: pwsh
+        run: |
+          # Ctrl+Enter 在上游 1.21.0 起被排除，交回浏览器做 .com 补全；本 fork 默认恢复成
+          # 「按 open_url_new_tab 的方式在新标签页打开」，可用 chrome++.ini 的 open_url_new_tab_ctrl=0 关掉
+          git apply --binary -v ..\repo\.github\edge-ctrl-enter.patch
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Ctrl+Enter 补丁打不上：上游 src/tabbookmark.cc / config.h / chrome++.ini 变了，需要重做 .github/edge-ctrl-enter.patch'
+          }
+          Select-String -Path src\tabbookmark.cc -Pattern 'open_url_new_tab_ctrl' -SimpleMatch | Select-Object -First 2
+
       - name: 编译
         if: steps.chk.outputs.exists == 'false'
         working-directory: build
@@ -122,7 +135,8 @@ jobs:
           }
           Set-Content -Path "pkg\README.txt" -Encoding UTF8 -Value @"
           Chrome++ $t + Edge 标签栏 UIA 补丁（x64）
-          来源：https://github.com/Bush2021/chrome_plus 的 $t，打完 .github/edge-uia.patch 后编译
+          来源：https://github.com/Bush2021/chrome_plus 的 $t，打完 .github/edge-uia.patch 与 .github/edge-ctrl-enter.patch 后编译
+          Ctrl+Enter：默认按 open_url_new_tab 在新标签页打开（chrome++.ini 的 open_url_new_tab_ctrl=0 关闭）
           用途：套壳 Edge 时让标签栏相关功能（new_tab_disable / keep_last_tab / 滚轮切标签等）在 Edge 上生效
           安装（按上游 1.21.0 规则）：把 $dllPath 放到 msedge.exe 同目录，setdll /d:$dllName msedge.exe
           从旧版升级：先 setdll /r msedge.exe 卸掉 version-<arch>.dll 的旧导入，再按上面注入 $dllName
@@ -138,7 +152,7 @@ jobs:
           tag_name: edge-${{ steps.ver.outputs.tag }}
           name: Edge 补丁版 ${{ steps.ver.outputs.tag }}
           body: |
-            上游 Chrome++ ${{ steps.ver.outputs.tag }}，叠加 `.github/edge-uia.patch`（`src/uia.cc`，让标签栏识别 Edge 的 `EdgeTabStrip` / `EdgeTab` 等类名）后编译。
+            上游 Chrome++ ${{ steps.ver.outputs.tag }}，叠加两个补丁后编译：`.github/edge-uia.patch`（`src/uia.cc`，让标签栏识别 Edge 的 `EdgeTabStrip` / `EdgeTab` 等类名）、`.github/edge-ctrl-enter.patch`（`src/tabbookmark.cc`，Ctrl+Enter 按 `open_url_new_tab` 在新标签页打开；`chrome++.ini` 里 `open_url_new_tab_ctrl=0` 可关掉，恢复上游的 .com 补全）。
 
             包内布局按上游 `setdll.7z` 规则：`x64/lz32.dll` + `chrome++.ini` + 许可证。
             安装：把 `x64/lz32.dll` 放到 `msedge.exe` 同目录，`setdll /d:lz32.dll msedge.exe`。
